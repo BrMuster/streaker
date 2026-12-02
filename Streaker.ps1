@@ -1,10 +1,10 @@
 # Streaker
 # Opens Discord, then each chosen Steam game for a set number of minutes (one at a time),
-# then closes Discord. Each step is written to run_log.txt.
+# then closes Discord. Each step is written to streak_log.txt.
 #   No arguments  -> opens the window (pick games, Start now, daily schedule)
 #   -Run          -> runs the routine with no window (what the daily schedule uses)
 #   -Check        -> prints the games it can see and the settings, then exits
-# Stored next to this file: settings.json (games, minutes, schedule time) and run_log.txt.
+# Stored next to this file: settings.json (games, minutes, schedule time) and streak_log.txt.
 
 param(
     [switch]$Run,
@@ -16,7 +16,7 @@ $ErrorActionPreference = 'Stop'
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ScriptPath = $MyInvocation.MyCommand.Path
 $SettingsFile = if ($SettingsPath) { $SettingsPath } else { Join-Path $Here 'settings.json' }
-$LogFile = Join-Path $Here 'run_log.txt'
+$LogFile = Join-Path $Here 'streak_log.txt'
 $TaskName = 'Streaker daily'
 
 # ---------------------------------------------------------------- settings

@@ -42,7 +42,7 @@ The box at the bottom shows each step as it happens.
 ## Good to know
 
 - Streaker tells a game is running by looking for a program inside that game's Steam folder. Games that open through their own launcher first (EA app, Rockstar, Ubisoft, etc.) may not be detected. Streaker skips those after 3 minutes and says so in the log.
-- Your choices are saved in `settings.json` and the history in `run_log.txt`, both next to `Streaker.ps1`. Neither leaves your PC.
+- Your choices are saved in `settings.json` and the history in `streak_log.txt`, both next to `Streaker.ps1`. Neither leaves your PC.
 - The daily run is a normal Windows Task Scheduler task called **Streaker daily**. **Turn off** removes it.
 
 ## For tinkerers
