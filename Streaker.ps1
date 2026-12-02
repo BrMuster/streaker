@@ -28,6 +28,7 @@ function Get-Settings {
         scheduleTime = '09:00'
         theme        = 'Dark'
         textSize     = 'Normal'
+        webhookUrl   = ''
     }
     if (Test-Path $SettingsFile) {
         $j = Get-Content $SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -88,6 +89,16 @@ function Write-Log($msg) {
     $line = '{0:yyyy-MM-dd HH:mm:ss}  {1}' -f (Get-Date), $msg
     Add-Content -Path $LogFile -Value $line -Encoding UTF8
     Write-Host $line
+}
+
+$WebhookPattern = '^https://(?:canary\.|ptb\.)?discord(?:app)?\.com/api/webhooks/\d+/[\w-]+/?$'
+
+function Send-DiscordAlert($url, $text) {
+    if ($url -notmatch $WebhookPattern) { throw 'That is not a Discord webhook link' }
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $body = @{ username = 'Streaker'; content = $text; allowed_mentions = @{ parse = @() } } | ConvertTo-Json -Compress -Depth 4
+    Invoke-RestMethod -Uri $url -Method Post -ContentType 'application/json; charset=utf-8' `
+        -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 20 | Out-Null
 }
 
 function Close-Game($game) {
@@ -168,6 +179,17 @@ function Invoke-Routine {
 
     $mins = [math]::Round(((Get-Date) - $started).TotalMinutes, 1)
     Write-Log "Summary: $($results -join '; ')"
+    if ($s.webhookUrl) {
+        $dot = [char]0x2022
+        if ($failed) {
+            $text = [char]::ConvertFromUtf32(0x26A0) + " **Streak run stopped** after $mins min`n$failed"
+        } else {
+            $text = [char]::ConvertFromUtf32(0x1F525) + " **Streak run done** ($mins min)"
+        }
+        $text += "`n" + (($results | ForEach-Object { "$dot $_" }) -join "`n")
+        try { Send-DiscordAlert $s.webhookUrl $text; Write-Log 'Sent the Discord alert' }
+        catch { Write-Log "Discord alert failed: $($_.Exception.Message)" }
+    }
     Write-Log "=== Run finished ($mins min) ==="
     $mutex.ReleaseMutex()
 }
@@ -236,7 +258,7 @@ public static class GRNative {
 $TextSizes = [ordered]@{ 'Small' = 9; 'Normal' = 10; 'Large' = 11; 'Extra large' = 12 }
 if (-not $TextSizes.Contains([string]$settings.textSize)) { $settings.textSize = 'Normal' }
 $wa = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-$k = [math]::Min($TextSizes[$settings.textSize] / 9.0, [math]::Min(($wa.Height - 60) / 640.0, ($wa.Width - 40) / 830.0))
+$k = [math]::Min($TextSizes[$settings.textSize] / 9.0, [math]::Min(($wa.Height - 60) / 704.0, ($wa.Width - 40) / 830.0))
 $fontPt = [single](9 * $k)
 
 function New-Ctl($type, $x, $y, $w, $h, $text) {
@@ -250,7 +272,7 @@ function New-Ctl($type, $x, $y, $w, $h, $text) {
 $form = New-Object Windows.Forms.Form
 $form.Text = 'Streaker'
 $form.Font = New-Object Drawing.Font('Segoe UI', $fontPt)
-$form.ClientSize = New-Object Drawing.Size([int](824 * $k), [int](630 * $k))
+$form.ClientSize = New-Object Drawing.Size([int](824 * $k), [int](694 * $k))
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedSingle'
 $form.MaximizeBox = $false
@@ -289,24 +311,30 @@ $btnSchedOn = New-Ctl Button 165 20 150 27 'Turn on daily run'; $grpSched.Contro
 $btnSchedOff = New-Ctl Button 325 20 110 27 'Turn off'; $grpSched.Controls.Add($btnSchedOff)
 $lblSched = New-Ctl Label 450 26 340 20; $grpSched.Controls.Add($lblSched)
 
-$btnStart = New-Ctl Button 10 434 150 36 'Start now'
+$grpHook = New-Ctl GroupBox 10 430 804 58 'Discord alert when finished'; $form.Controls.Add($grpHook)
+$btnHook = New-Ctl Button 10 20 170 27 'Set webhook link...'; $grpHook.Controls.Add($btnHook)
+$lblHook = New-Ctl Label 190 26 290 20; $grpHook.Controls.Add($lblHook)
+$btnHookTest = New-Ctl Button 490 20 140 27 'Send test alert'; $grpHook.Controls.Add($btnHookTest)
+$btnHookOff = New-Ctl Button 640 20 100 27 'Remove'; $grpHook.Controls.Add($btnHookOff)
+
+$btnStart = New-Ctl Button 10 498 150 36 'Start now'
 $btnStart.Font = New-Object Drawing.Font('Segoe UI', ($fontPt + 1), [Drawing.FontStyle]::Bold)
 $form.Controls.Add($btnStart)
-$btnStop = New-Ctl Button 170 434 100 36 'Stop'; $form.Controls.Add($btnStop)
-$lblRun = New-Ctl Label 280 436 230 34 'Not running'; $lblRun.TextAlign = 'MiddleLeft'; $form.Controls.Add($lblRun)
+$btnStop = New-Ctl Button 170 498 100 36 'Stop'; $form.Controls.Add($btnStop)
+$lblRun = New-Ctl Label 280 500 230 34 'Not running'; $lblRun.TextAlign = 'MiddleLeft'; $form.Controls.Add($lblRun)
 
-$form.Controls.Add((New-Ctl Label 515 444 52 20 'Theme:'))
-$cboTheme = New-Ctl ComboBox 567 440 85 23; $cboTheme.DropDownStyle = 'DropDownList'
+$form.Controls.Add((New-Ctl Label 515 508 52 20 'Theme:'))
+$cboTheme = New-Ctl ComboBox 567 504 85 23; $cboTheme.DropDownStyle = 'DropDownList'
 [void]$cboTheme.Items.AddRange(@('Dark', 'Light'))
 $cboTheme.SelectedItem = if ($settings.theme -eq 'Light') { 'Light' } else { 'Dark' }
 $form.Controls.Add($cboTheme)
-$form.Controls.Add((New-Ctl Label 660 444 66 20 'Text size:'))
-$cboSize = New-Ctl ComboBox 726 440 88 23; $cboSize.DropDownStyle = 'DropDownList'
+$form.Controls.Add((New-Ctl Label 660 508 66 20 'Text size:'))
+$cboSize = New-Ctl ComboBox 726 504 88 23; $cboSize.DropDownStyle = 'DropDownList'
 foreach ($n in $TextSizes.Keys) { [void]$cboSize.Items.Add($n) }
 $cboSize.SelectedItem = $settings.textSize
 $form.Controls.Add($cboSize)
 
-$txtLog = New-Ctl TextBox 10 478 804 140
+$txtLog = New-Ctl TextBox 10 542 804 140
 $txtLog.Multiline = $true; $txtLog.ReadOnly = $true; $txtLog.ScrollBars = 'Vertical'
 $txtLog.Font = New-Object Drawing.Font('Consolas', $fontPt)
 $form.Controls.Add($txtLog)
@@ -399,7 +427,13 @@ function Update-Log {
 }
 
 foreach ($g in $settings.games) { [void]$lstRoutine.Items.Add($g.name) }
-Update-AllList; $lblSched.Text = Get-ScheduleText
+function Update-HookLabel {
+    $lblHook.Text = if ($settings.webhookUrl) { 'Link saved: alerts are on' } else { 'No link yet: alerts are off' }
+    $btnHookTest.Enabled = [bool]$settings.webhookUrl
+    $btnHookOff.Enabled = [bool]$settings.webhookUrl
+}
+
+Update-AllList; Update-HookLabel; $lblSched.Text = Get-ScheduleText
 Set-Theme ($settings.theme -ne 'Light')
 Update-Log
 
@@ -442,6 +476,42 @@ $btnSchedOn.Add_Click({
     $lblSched.Text = Get-ScheduleText
 })
 $btnSchedOff.Add_Click({ Remove-Schedule; $lblSched.Text = Get-ScheduleText })
+
+$btnHook.Add_Click({
+    $d = New-Object Windows.Forms.Form
+    $d.Text = 'Discord webhook link'
+    $d.Font = $form.Font; $d.BackColor = $form.BackColor; $d.ForeColor = $form.ForeColor
+    $d.ClientSize = New-Object Drawing.Size([int](460 * $k), [int](150 * $k))
+    $d.StartPosition = 'CenterParent'; $d.FormBorderStyle = 'FixedDialog'; $d.MaximizeBox = $false; $d.MinimizeBox = $false
+    $d.Controls.Add((New-Ctl Label 12 10 436 54 ("In Discord: channel settings > Integrations > Webhooks > New Webhook > Copy Webhook URL. " +
+        "Paste it here. It is saved only on this PC.")))
+    $t = New-Ctl TextBox 12 70 436 23; $t.Text = $settings.webhookUrl
+    $t.BackColor = $txtSearch.BackColor; $t.ForeColor = $txtSearch.ForeColor; $t.BorderStyle = $txtSearch.BorderStyle
+    $d.Controls.Add($t)
+    $ok = New-Ctl Button 272 108 85 30 'Save'; $ok.DialogResult = 'OK'; $d.Controls.Add($ok); $d.AcceptButton = $ok
+    $no = New-Ctl Button 363 108 85 30 'Cancel'; $no.DialogResult = 'Cancel'; $d.Controls.Add($no); $d.CancelButton = $no
+    foreach ($b in @($ok, $no)) { $b.FlatStyle = $btnHook.FlatStyle; $b.BackColor = $btnHook.BackColor; $b.ForeColor = $btnHook.ForeColor }
+    if ($d.ShowDialog($form) -eq 'OK') {
+        $url = $t.Text.Trim()
+        if ($url -and $url -notmatch $WebhookPattern) {
+            [void][Windows.Forms.MessageBox]::Show("That doesn't look like a Discord webhook link.`nIt should start with https://discord.com/api/webhooks/", 'Streaker')
+        } else {
+            $settings.webhookUrl = $url; Save-FromWindow; Update-HookLabel
+        }
+    }
+    $d.Dispose()
+})
+$btnHookTest.Add_Click({
+    $form.Cursor = 'WaitCursor'
+    try {
+        Send-DiscordAlert $settings.webhookUrl ([char]::ConvertFromUtf32(0x1F525) + ' Streaker test: alerts are working!')
+        [void][Windows.Forms.MessageBox]::Show('Test alert sent. Check Discord.', 'Streaker')
+    } catch {
+        [void][Windows.Forms.MessageBox]::Show("Could not send:`n$($_.Exception.Message)", 'Streaker')
+    }
+    $form.Cursor = 'Default'
+})
+$btnHookOff.Add_Click({ $settings.webhookUrl = ''; Save-FromWindow; Update-HookLabel })
 
 $btnStart.Add_Click({
     Save-FromWindow

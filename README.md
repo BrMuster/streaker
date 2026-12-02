@@ -7,7 +7,9 @@ A small Windows app that keeps your Discord game streaks going. Click **Start no
 3. Let each game run for the number of minutes you pick, then close it
 4. Close Discord when it's done
 
-Everything happens on your own PC. There are no accounts, no passwords and no internet calls apart from Steam and Discord starting up.
+5. Optionally, post a "streak run done" message to your Discord
+
+Everything happens on your own PC. There are no accounts or passwords, and the only internet call Streaker makes itself is the optional Discord alert.
 
 ## What you need
 
@@ -36,8 +38,20 @@ Everything happens on your own PC. There are no accounts, no passwords and no in
 - **Daily schedule**: pick a time and click **Turn on daily run**. It runs while you're signed in to Windows; if the PC was asleep, it runs as soon as it wakes.
 - **Start now** runs the routine right away. You can close the window while it runs. **Stop** ends it.
 - **Theme** (Dark / Light) and **Text size** are remembered.
+- **Discord alert when finished** (optional): Streaker posts a short summary to a Discord channel when a run ends, so you get a ping on your phone. See below.
 
 The box at the bottom shows each step as it happens.
+
+## Discord alert setup
+
+Streaker uses a Discord **webhook**: a private posting link for one channel. No login, no password, and it can't read anything; it can only post into that channel.
+
+1. In Discord, pick a channel in a server you own. To alert just yourself, make a private server with only you in it (**+** in the server list, **Create My Own**).
+2. Hover the channel, click the gear (**Edit Channel**), go to **Integrations**, then **Webhooks**, then **New Webhook**, then **Copy Webhook URL**.
+3. In Streaker, click **Set webhook link...**, paste the link, and click **Save**.
+4. Click **Send test alert**. A message from "Streaker" should appear in the channel.
+
+Treat the link like a key: anyone who has it can post in that channel. Streaker keeps it only in `settings.json` on your PC. If it ever leaks, delete the webhook in Discord and make a new one.
 
 ## Good to know
 
