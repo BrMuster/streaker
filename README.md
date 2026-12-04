@@ -4,7 +4,7 @@ A small Windows app that keeps your Discord game streaks going. Click **Start no
 
 1. Open Discord
 2. Open each Steam game on your list, one at a time
-3. Let each game run for the number of minutes you pick, then close it
+3. Let each game run for the number of seconds you pick, then close it
 4. Close Discord when it's done
 
 5. Optionally, post a "streak run done" message to your Discord
@@ -34,7 +34,7 @@ Everything happens on your own PC. There are no accounts or passwords, and the o
 
 - **Your Steam games** (left): every installed game Streaker found. Search, then double-click a game to add it.
 - **Routine** (right): runs top to bottom. Use **Up** / **Down** to reorder, double-click to remove.
-- **Minutes per game**: how long each game stays open.
+- **Seconds per game**: how long each game stays open (60 = 1 minute, lowest is 5).
 - **Daily schedule**: pick a time and click **Turn on daily run**. It runs while you're signed in to Windows; if the PC was asleep, it runs as soon as it wakes.
 - **Start now** runs the routine right away. You can close the window while it runs. **Stop** ends it.
 - **Theme** (Dark / Light) and **Text size** are remembered.

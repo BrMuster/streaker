@@ -1,10 +1,10 @@
 # Streaker
-# Opens Discord, then each chosen Steam game for a set number of minutes (one at a time),
+# Opens Discord, then each chosen Steam game for a set number of seconds (one at a time),
 # then closes Discord. Each step is written to streak_log.txt.
 #   No arguments  -> opens the window (pick games, Start now, daily schedule)
 #   -Run          -> runs the routine with no window (what the daily schedule uses)
 #   -Check        -> prints the games it can see and the settings, then exits
-# Stored next to this file: settings.json (games, minutes, schedule time) and streak_log.txt.
+# Stored next to this file: settings.json (games, seconds per game, schedule time) and streak_log.txt.
 
 param(
     [switch]$Run,
@@ -24,7 +24,7 @@ $TaskName = 'Streaker daily'
 function Get-Settings {
     $s = [ordered]@{
         games        = @()
-        minutes      = 5
+        seconds      = 300
         scheduleTime = '09:00'
         theme        = 'Dark'
         textSize     = 'Normal'
@@ -33,7 +33,13 @@ function Get-Settings {
     if (Test-Path $SettingsFile) {
         $j = Get-Content $SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
         foreach ($p in $j.PSObject.Properties) { $s[$p.Name] = $p.Value }
+        # older settings stored whole minutes; turn them into seconds
+        if (-not $j.PSObject.Properties['seconds'] -and $j.PSObject.Properties['minutes']) {
+            $s.seconds = [int]([double]$j.minutes * 60)
+        }
     }
+    $s.Remove('minutes')
+    $s.seconds = [math]::Max(5, [int]$s.seconds)
     $s.games = @($s.games | Where-Object { $_ })
     return $s
 }
@@ -85,6 +91,11 @@ function Get-GameProcesses($dir) {
 
 # ---------------------------------------------------------------- routine
 
+function Format-Duration([int]$sec) {
+    if ($sec -ge 60 -and $sec % 60 -eq 0) { return "$($sec / 60) min" }
+    return "$sec sec"
+}
+
 function Write-Log($msg) {
     $line = '{0:yyyy-MM-dd HH:mm:ss}  {1}' -f (Get-Date), $msg
     Add-Content -Path $LogFile -Value $line -Encoding UTF8
@@ -134,7 +145,8 @@ function Invoke-Routine {
         }
 
         if (-not $s.games.Count) { Write-Log 'No games are in the routine' }
-        $seconds = [int]([double]$s.minutes * 60)
+        $seconds = [int]$s.seconds
+        $howLong = Format-Duration $seconds
         foreach ($g in $s.games) {
             Write-Log "Opening $($g.name)"
             Start-Process "steam://rungameid/$($g.id)"
@@ -150,11 +162,11 @@ function Invoke-Routine {
                 $results.Add("$($g.name): did not start (it may use its own launcher)")
                 continue
             }
-            Write-Log "  $($g.name) is running, waiting $($s.minutes) min"
+            Write-Log "  $($g.name) is running, waiting $howLong"
             Start-Sleep -Seconds $seconds
             Close-Game $g
             Write-Log "  Closed $($g.name)"
-            $results.Add("$($g.name): ran $($s.minutes) min, closed")
+            $results.Add("$($g.name): ran $howLong, closed")
             Start-Sleep -Seconds 10   # let Steam finish syncing before the next game
         }
 
@@ -292,10 +304,14 @@ $lstRoutine = New-Ctl ListBox 450 31 300 289; $lstRoutine.IntegralHeight = $fals
 $btnUp = New-Ctl Button 758 130 56 30 'Up'; $form.Controls.Add($btnUp)
 $btnDown = New-Ctl Button 758 170 56 30 'Down'; $form.Controls.Add($btnDown)
 
-$form.Controls.Add((New-Ctl Label 10 334 120 20 'Minutes per game:'))
-$numMin = New-Ctl NumericUpDown 130 331 60 23
-$numMin.Minimum = 1; $numMin.Maximum = 240; $numMin.Value = [decimal]$settings.minutes
+$form.Controls.Add((New-Ctl Label 10 334 120 20 'Seconds per game:'))
+$numMin = New-Ctl NumericUpDown 130 331 70 23
+$numMin.Minimum = 5; $numMin.Maximum = 14400; $numMin.Increment = 5
+$numMin.Value = [decimal][math]::Min(14400, $settings.seconds)
 $form.Controls.Add($numMin)
+$lblDur = New-Ctl Label 206 334 200 20; $form.Controls.Add($lblDur)
+function Update-DurLabel { $lblDur.Text = '(' + (Format-Duration ([int]$numMin.Value)) + ' each, 60 = 1 min)' }
+Update-DurLabel
 
 $grpSched = New-Ctl GroupBox 10 366 804 58 'Daily schedule'; $form.Controls.Add($grpSched)
 $grpSched.Controls.Add((New-Ctl Label 10 26 40 20 'Time:'))
@@ -406,7 +422,7 @@ function Get-PickedTime { [datetime]::ParseExact([string]$cboTime.SelectedItem, 
 
 function Save-FromWindow {
     $settings.games = @($lstRoutine.Items | ForEach-Object { $byName[$_] })
-    $settings.minutes = [int]$numMin.Value
+    $settings.seconds = [int]$numMin.Value
     $settings.scheduleTime = (Get-PickedTime).ToString('HH:mm')
     $settings.theme = [string]$cboTheme.SelectedItem
     $settings.textSize = [string]$cboSize.SelectedItem
@@ -458,7 +474,7 @@ $move = {
 }
 $btnUp.Add_Click({ & $move -1 })
 $btnDown.Add_Click({ & $move 1 })
-$numMin.Add_ValueChanged({ Save-FromWindow })
+$numMin.Add_ValueChanged({ Save-FromWindow; Update-DurLabel })
 $cboTime.Add_SelectedIndexChanged({ Save-FromWindow })
 
 $cboTheme.Add_SelectedIndexChanged({ Save-FromWindow; Set-Theme ($cboTheme.SelectedItem -eq 'Dark') })
