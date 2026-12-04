@@ -17,6 +17,8 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ScriptPath = $MyInvocation.MyCommand.Path
 $SettingsFile = if ($SettingsPath) { $SettingsPath } else { Join-Path $Here 'settings.json' }
 $LogFile = Join-Path $Here 'streak_log.txt'
+$RunIdFile = Join-Path $env:TEMP 'streaker_run.pid'   # process id of the run going now
+$MutexName = 'Local\StreakerRoutine'
 $TaskName = 'Streaker daily'
 
 # ---------------------------------------------------------------- settings
@@ -125,8 +127,9 @@ function Close-Game($game) {
 }
 
 function Invoke-Routine {
-    $mutex = New-Object Threading.Mutex($false, 'Local\StreakerRoutine')
+    $mutex = New-Object Threading.Mutex($false, $MutexName)
     if (-not $mutex.WaitOne(0)) { Write-Log 'A run is already going, this one was skipped'; return }
+    try { Set-Content $RunIdFile $PID -Encoding ASCII } catch { }
     $s = Get-Settings
     $results = New-Object Collections.Generic.List[string]
     $started = Get-Date
@@ -203,6 +206,7 @@ function Invoke-Routine {
         catch { Write-Log "Discord alert failed: $($_.Exception.Message)" }
     }
     Write-Log "=== Run finished ($mins min) ==="
+    Remove-Item $RunIdFile -ErrorAction SilentlyContinue
     $mutex.ReleaseMutex()
 }
 
@@ -406,9 +410,27 @@ function Set-Theme([bool]$dark) {
 
 # ---- behaviour
 
-function Get-RunProcesses {
-    @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.CommandLine -like '*Streaker.ps1*' -and $_.CommandLine -match '\s-Run\b' })
+# A run holds the named mutex for as long as it goes, so that is the dependable sign.
+function Test-RunGoing {
+    $m = $null
+    if ([Threading.Mutex]::TryOpenExisting($MutexName, [ref]$m)) { $m.Dispose(); return $true }
+    return $false
+}
+
+# Process ids of the run: the id the run saved, plus any found in the process list.
+function Get-RunIds {
+    $ids = @()
+    try {
+        $id = [int](Get-Content $RunIdFile -ErrorAction Stop | Select-Object -First 1)
+        $p = Get-Process -Id $id -ErrorAction Stop
+        if ($p.ProcessName -eq 'powershell') { $ids += $id }
+    } catch { }
+    try {
+        $ids += @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop |
+            Where-Object { $_.CommandLine -like '*Streaker.ps1*' -and $_.CommandLine -match '\s-Run\b' } |
+            ForEach-Object { [int]$_.ProcessId })
+    } catch { }
+    @($ids | Where-Object { $_ -ne $PID } | Select-Object -Unique)
 }
 
 function Update-AllList {
@@ -430,13 +452,15 @@ function Save-FromWindow {
 }
 
 function Update-Log {
-    if (Test-Path $LogFile) {
-        $text = (Get-Content $LogFile -Tail 200 -Encoding UTF8) -join "`r`n"
-        if ($txtLog.Text -ne $text) {
-            $txtLog.Text = $text; $txtLog.SelectionStart = $txtLog.Text.Length; $txtLog.ScrollToCaret()
+    try {
+        if (Test-Path $LogFile) {
+            $text = (Get-Content $LogFile -Tail 200 -Encoding UTF8 -ErrorAction Stop) -join "`r`n"
+            if ($txtLog.Text -ne $text) {
+                $txtLog.Text = $text; $txtLog.SelectionStart = $txtLog.Text.Length; $txtLog.ScrollToCaret()
+            }
         }
-    }
-    $busy = (Get-RunProcesses).Count -gt 0
+    } catch { }   # the run may be writing the log right now; try again next tick
+    $busy = (Test-RunGoing) -or ((Get-RunIds).Count -gt 0)
     $lblRun.Text = if ($busy) { 'Running... (safe to close this window)' } else { 'Not running' }
     $btnStart.Enabled = -not $busy
     $btnStop.Enabled = $busy
@@ -540,11 +564,15 @@ $btnStart.Add_Click({
     Update-Log
 })
 $btnStop.Add_Click({
-    $procs = Get-RunProcesses
-    if ($procs.Count) {
-        $procs | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force } catch { } }
+    $ids = Get-RunIds
+    if ($ids.Count) {
+        $ids | ForEach-Object { try { Stop-Process -Id $_ -Force } catch { } }
+        Remove-Item $RunIdFile -ErrorAction SilentlyContinue
         Write-Log 'Stopped by you (any game that was open is left open)'
+    } elseif (Test-RunGoing) {
+        [void][Windows.Forms.MessageBox]::Show('A run is going but Streaker could not find it to stop it.', 'Streaker')
     }
+    Start-Sleep -Milliseconds 500
     Update-Log
 })
 
