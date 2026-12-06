@@ -100,8 +100,13 @@ function Format-Duration([int]$sec) {
 
 function Write-Log($msg) {
     $line = '{0:yyyy-MM-dd HH:mm:ss}  {1}' -f (Get-Date), $msg
-    Add-Content -Path $LogFile -Value $line -Encoding UTF8
-    Write-Host $line
+    # The window reads this file every second to show it; if a write lands at that moment Windows refuses it.
+    # Try again for a few seconds, and never let a log line stop the run.
+    for ($try = 0; $try -lt 25; $try++) {
+        try { Add-Content -Path $LogFile -Value $line -Encoding UTF8 -ErrorAction Stop; break }
+        catch { Start-Sleep -Milliseconds 200 }
+    }
+    try { Write-Host $line } catch { }
 }
 
 $WebhookPattern = '^https://(?:canary\.|ptb\.)?discord(?:app)?\.com/api/webhooks/\d+/[\w-]+/?$'
@@ -454,7 +459,11 @@ function Save-FromWindow {
 function Update-Log {
     try {
         if (Test-Path $LogFile) {
-            $text = (Get-Content $LogFile -Tail 200 -Encoding UTF8 -ErrorAction Stop) -join "`r`n"
+            # open it so a run can keep writing while the window reads
+            $fs = New-Object IO.FileStream($LogFile, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+            try { $all = (New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8)).ReadToEnd() } finally { $fs.Dispose() }
+            $lines = $all.TrimEnd() -split "`r?`n"
+            $text = ($lines | Select-Object -Last 200) -join "`r`n"
             if ($txtLog.Text -ne $text) {
                 $txtLog.Text = $text; $txtLog.SelectionStart = $txtLog.Text.Length; $txtLog.ScrollToCaret()
             }
