@@ -128,6 +128,17 @@ function Close-Game($game) {
     if ($left.Count) {
         $left | ForEach-Object { try { Stop-Process -Id $_.Id -Force } catch { } }
         Write-Log "  $($game.name) did not close by itself, forced it closed"
+        # Some games (CivIdle) start a hidden helper as they are forced closed, and Windows won't tell its path;
+        # find leftovers by their command line instead, so Steam doesn't still think the game is running
+        $dirText = $game.dir.TrimEnd('\') + '\'
+        for ($sweep = 0; $sweep -lt 2; $sweep++) {
+            Start-Sleep 3
+            try {
+                Get-CimInstance Win32_Process -ErrorAction Stop |
+                    Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($dirText, [StringComparison]::OrdinalIgnoreCase) -ge 0 } |
+                    ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop } catch { } }
+            } catch { }
+        }
     }
 }
 
